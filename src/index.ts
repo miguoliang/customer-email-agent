@@ -2,11 +2,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDemoModel } from "./demo-model.ts";
+import { loadProjectEnv } from "./env.ts";
 import { runLoop } from "./loop.ts";
 import { createRealModel, selectModelKind } from "./real-model.ts";
 import type { AgentModel } from "./types.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+loadProjectEnv(root);
 
 async function copyDir(from: string, to: string): Promise<void> {
   await fs.mkdir(to, { recursive: true });

@@ -42,7 +42,21 @@ Source edits needed to fix the reported bug are allowed. The drafted reply stays
 
 The demo model is the default, including when no API key is set.
 
-To call a real model, set one of these and choose it explicitly:
+At startup the program reads `.env` from the project root. A variable already set in the environment is kept.
+
+Copy the example, then put the key in `.env`:
+
+```bash
+cp .env.example .env
+```
+
+Set `AGENT_MODEL` to `openai` or `anthropic`, and set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Then run:
+
+```bash
+npm run demo
+```
+
+You can also set the same names in the environment:
 
 ```bash
 AGENT_MODEL=openai OPENAI_API_KEY=... npm run demo

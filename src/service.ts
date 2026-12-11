@@ -20,8 +20,12 @@ export async function runService(): Promise<void> {
     lastPoll = Date.now();
     try {
       const status = await pollOnce({ root, dir });
-      if (status.notice === "done" || status.notice === "error" || status.notice === "idle") {
-        console.log(`${status.headline}: ${status.detail}`);
+      if (status.notice === "done") {
+        console.log("");
+        console.log(status.headline);
+        console.log(status.detail);
+      } else if (status.notice === "error" || status.notice === "idle") {
+        console.log(`${status.headline}。${status.detail}`);
       }
     } catch (error) {
       const status = idleStatus("");

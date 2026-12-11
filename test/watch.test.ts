@@ -6,7 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { authorizationUrl, createPkce, GMAIL_SCOPE } from "../src/oauth.ts";
 import { emptySettings, loadSettings, resetRuntimeTokens } from "../src/store.ts";
-import { pollOnce } from "../src/watch.ts";
+import { formatHandledStatus, pollOnce } from "../src/watch.ts";
 import type { FetchLike } from "../src/mailbox.ts";
 import { processEmail } from "../src/handler.ts";
 
@@ -83,6 +83,26 @@ test("mailbox settings are read from the environment", async () => {
       assert.equal(settings.outlook.refreshToken, "outlook-refresh-value");
     },
   );
+});
+
+test("a low priority result is written as plain sentences", () => {
+  const shown = formatHandledStatus({
+    subject: "看看你现在能做些什么",
+    importance: "low",
+    category: "notice",
+    summary: "通知类邮件：看看你现在能做些什么。",
+    suggestion: "可快速浏览了解新功能；若不感兴趣可直接归档，无需回复。",
+    draftPath: "",
+    disposition: "kept",
+  });
+  assert.equal(shown.headline, "看完了一封不太要紧的邮件");
+  assert.match(shown.detail, /主题：看看你现在能做些什么/);
+  assert.match(shown.detail, /这封不太要紧，可以稍后看。/);
+  assert.match(shown.detail, /类型：通知，一般不用回复。/);
+  assert.match(shown.detail, /建议：可快速浏览了解新功能/);
+  assert.match(shown.detail, /这封还在收件箱里，没有删除。/);
+  assert.match(shown.detail, /没有发出任何邮件。/);
+  assert.equal(shown.detail.includes("较低"), false);
 });
 
 test("Gmail login URL asks for modify access and uses PKCE", () => {
@@ -213,8 +233,10 @@ test("a new ordinary message is marked important and kept, and clear spam is mov
   ids = ["ask-1", "old-1"];
   const asked = await pollOnce({ root, dir, fetchImpl });
   assert.equal(asked.notice, "done");
-  assert.equal(asked.headline, "重要邮件已处理");
-  assert.match(asked.detail, /重要/);
+  assert.equal(asked.headline, "看完了一封比较重要的邮件");
+  assert.match(asked.detail, /这封比较重要，建议先看。/);
+  assert.match(asked.detail, /主题：明天的时间/);
+  assert.match(asked.detail, /没有发出任何邮件。/);
   const kept = JSON.parse(await fs.readFile(path.join(dir, "handled.json"), "utf8")) as Array<{
     importance: string;
     disposition: string;
@@ -227,7 +249,8 @@ test("a new ordinary message is marked important and kept, and clear spam is mov
   ids = ["spam-1", "ask-1", "old-1"];
   const spam = await pollOnce({ root, dir, fetchImpl });
   assert.equal(spam.notice, "done");
-  assert.match(spam.detail, /已移到已删除邮件/);
+  assert.match(spam.detail, /这封已移到已删除邮件，可以从那里恢复。/);
+  assert.match(spam.detail, /这封不太要紧，可以稍后看。/);
   assert.equal(calls.some((call) => call.method === "POST" && call.url.includes("/messages/spam-1/trash")), true);
   assert.equal(calls.some((call) => call.method === "POST" && call.url.includes("/messages/ask-1/trash")), false);
   const handled = JSON.parse(await fs.readFile(path.join(dir, "handled.json"), "utf8")) as Array<{

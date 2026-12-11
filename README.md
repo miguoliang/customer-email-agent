@@ -50,7 +50,7 @@ Copy the example, then put the key in `.env`:
 cp .env.example .env
 ```
 
-Set `AGENT_MODEL` to `openai` or `anthropic`, and set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Then run:
+The normal path is `AGENT_MODEL=openai` and `OPENAI_API_KEY`. `OPENAI_BASE_URL` and `OPENAI_MODEL` are optional. Then run:
 
 ```bash
 npm run demo
@@ -60,11 +60,6 @@ You can also set the same names in the environment:
 
 ```bash
 AGENT_MODEL=openai OPENAI_API_KEY=... npm run demo
-AGENT_MODEL=anthropic ANTHROPIC_API_KEY=... npm run demo
 ```
 
-Optional settings: `OPENAI_BASE_URL`, `OPENAI_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`.
-
 A custom model can implement `AgentModel` in `src/types.ts`: `choose` receives the email, repository path, allowed tools, stop conditions, and prior tool results, and returns one action.
-
-`AGENT_MODEL=auto` uses OpenAI when `OPENAI_API_KEY` is set, otherwise Anthropic when `ANTHROPIC_API_KEY` is set, otherwise the demo model.

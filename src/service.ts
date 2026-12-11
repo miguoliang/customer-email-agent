@@ -45,7 +45,10 @@ export async function runService(options: { openPage: boolean; showPanel: boolea
     busy = true;
     lastPoll = Date.now();
     try {
-      await pollOnce({ root, dir, settingsUrl: server.url });
+      const status = await pollOnce({ root, dir, settingsUrl: server.url });
+      if (status.notice === "done" || status.notice === "error") {
+        console.log(`${status.headline}: ${status.detail}`);
+      }
     } catch (error) {
       const status = idleStatus(server.url);
       status.notice = "error";

@@ -1,0 +1,5 @@
+From: billing@example.com
+To: miguoliang@hotmail.com
+Subject: Payment received
+
+Receipt for order 1842. Payment received on 11 Dec.

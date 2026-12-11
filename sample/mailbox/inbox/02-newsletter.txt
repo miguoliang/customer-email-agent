@@ -1,0 +1,5 @@
+From: noreply@example.com
+To: miguoliang@hotmail.com
+Subject: Your weekly newsletter
+
+Here is this week's update. Unsubscribe any time.

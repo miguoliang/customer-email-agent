@@ -93,6 +93,25 @@ AGENT_MODEL=openai OPENAI_API_KEY=... npm run demo
 
 A custom model can implement `AgentModel` in `src/types.ts`: `choose` receives the email, repository path, allowed tools, stop conditions, and prior tool results, and returns one action.
 
+## Process a local mailbox
+
+`npm run process` runs the mailbox chain without signing in. It copies the sample messages into `work/local-mailbox`, handles each one, and prints a plain report. Important mail is listed first, with a summary and a handling suggestion. A message that asks for a reply gets a draft that is not sent. Clear spam is moved into `trash` and can be moved back. Newsletters and ordinary mail go to `processed`.
+
+```bash
+npm run process
+npm run watch -- --local
+```
+
+`npm run watch -- --local` keeps checking `work/local-mailbox/inbox`. A directory path can follow `--local`. Put `.txt` messages in that inbox.
+
+To process your own folder of message text files:
+
+```bash
+npm run process -- /path/to/mailbox
+```
+
+That folder should contain `inbox` with `.txt` files. Each file uses `From`, `Subject`, a blank line, and the body.
+
 ## Watch a mailbox
 
 `npm run watch` checks Gmail or Outlook on an interval. Hotmail and Outlook.com use the Outlook login. A personal Microsoft account uses the tenant `consumers`.

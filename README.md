@@ -63,3 +63,21 @@ AGENT_MODEL=openai OPENAI_API_KEY=... npm run demo
 ```
 
 A custom model can implement `AgentModel` in `src/types.ts`: `choose` receives the email, repository path, allowed tools, stop conditions, and prior tool results, and returns one action.
+
+## Read a mailbox message
+
+`npm run demo` still reads `sample/email.txt`. To read one message from Gmail or Outlook, set `MAILBOX` in `.env` and run:
+
+```bash
+npm run mail
+```
+
+Set `MAILBOX=gmail` or `MAILBOX=outlook`.
+
+For Gmail, set `GMAIL_ACCESS_TOKEN`, or set `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, and `GMAIL_REFRESH_TOKEN`.
+
+For Outlook, set `OUTLOOK_ACCESS_TOKEN`, or set `OUTLOOK_CLIENT_ID` and `OUTLOOK_REFRESH_TOKEN`. `OUTLOOK_CLIENT_SECRET` is sent when it is set. `OUTLOOK_TENANT_ID` defaults to `common`.
+
+Set `MAIL_MESSAGE_ID` to choose a message. `GMAIL_MESSAGE_ID` and `OUTLOOK_MESSAGE_ID` also work for their own mailbox. If no message id is set, the program reads the newest inbox message it can list.
+
+The command only reads mail. It does not send, delete, or change mailbox messages, and it does not create a draft on the server. The reply draft is saved under `runs/`. Console output for `npm run mail` summarizes the message and hides the body.

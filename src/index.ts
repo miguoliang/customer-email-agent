@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createDemoModel } from "./demo-model.ts";
 import { loadProjectEnv } from "./env.ts";
 import { runLoop } from "./loop.ts";
+import { readChosenMessage, summarizeMessage } from "./mailbox.ts";
 import { createRealModel, selectModelKind } from "./real-model.ts";
 import type { AgentModel } from "./types.ts";
 
@@ -33,8 +34,7 @@ function pickModel(): AgentModel {
   return createDemoModel();
 }
 
-async function demo(): Promise<void> {
-  const email = await fs.readFile(path.join(root, "sample/email.txt"), "utf8");
+async function runOnEmail(email: string, printDraft: boolean): Promise<void> {
   const workRepo = path.join(root, "work", "checkout");
   const stamp = new Date().toISOString().replaceAll(":", "-");
   const runDir = path.join(root, "runs", stamp);
@@ -60,8 +60,8 @@ async function demo(): Promise<void> {
     console.log(`Step ${step.step} [${step.decision}] ${step.action.tool}`);
     console.log(`Thought: ${step.thought}`);
     if (step.action.purpose) console.log(`Purpose: ${step.action.purpose}`);
-    console.log(`Args: ${JSON.stringify(step.action.args)}`);
-    if (step.result) console.log(`Result:\n${step.result}`);
+    console.log(`Args: ${printDraft ? JSON.stringify(step.action.args) : "(hidden)"}`);
+    if (step.result) console.log(printDraft ? `Result:\n${step.result}` : "Result: (hidden)");
     if (step.stopReason) console.log(`Stop: ${step.stopReason}`);
   }
 
@@ -69,7 +69,8 @@ async function demo(): Promise<void> {
   console.log(`Stopped: ${result.stopReason}`);
   console.log(`Tests verified: ${result.testsVerified}`);
   console.log(`Reply sent: ${result.replySent}`);
-  console.log(`Draft reply:\n${result.draftReply ?? "(none)"}`);
+  if (printDraft) console.log(`Draft reply:\n${result.draftReply ?? "(none)"}`);
+  else console.log(`Draft saved: ${result.draftReply ? path.join(runDir, "draft-reply.txt") : "(none)"}`);
   console.log(`Recorded steps: ${path.join(runDir, "steps.jsonl")}`);
 
   if (result.stopReason !== "verified_and_drafted" || result.replySent) {
@@ -77,10 +78,28 @@ async function demo(): Promise<void> {
   }
 }
 
+async function demo(): Promise<void> {
+  const email = await fs.readFile(path.join(root, "sample/email.txt"), "utf8");
+  await runOnEmail(email, true);
+}
+
+async function mail(): Promise<void> {
+  try {
+    const message = await readChosenMessage();
+    console.log(`Read ${summarizeMessage(message)}`);
+    await runOnEmail(message.text, false);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Mailbox read failed.");
+    process.exitCode = 1;
+  }
+}
+
 const command = process.argv[2] ?? "demo";
-if (command !== "demo") {
-  console.error("Usage: npm run demo");
-  process.exitCode = 1;
-} else {
+if (command === "demo") {
   await demo();
+} else if (command === "mail") {
+  await mail();
+} else {
+  console.error("Usage: npm run demo | npm run mail");
+  process.exitCode = 1;
 }

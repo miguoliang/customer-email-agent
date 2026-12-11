@@ -65,6 +65,10 @@ export function settingsPage(csrf: string): string {
 <script>
 const csrf = ${JSON.stringify(csrf)};
 const statusEl = document.getElementById("status");
+let edited = false;
+const formEl = document.getElementById("form");
+formEl.addEventListener("input", () => { edited = true; });
+formEl.addEventListener("change", () => { edited = true; });
 
 async function api(path, body) {
   const response = await fetch(path, {
@@ -77,6 +81,15 @@ async function api(path, body) {
   return data;
 }
 
+function fillStatus(data) {
+  document.getElementById("gmailSecretHint").textContent = data.gmail.hasClientSecret ? "已保存" : "尚未保存";
+  document.getElementById("outlookSecretHint").textContent = data.outlook.hasClientSecret ? "已保存" : "尚未保存";
+  document.getElementById("gmailState").textContent = data.gmail.connected
+    ? ("已登录" + (data.gmail.account ? " " + data.gmail.account : ""))
+    : "尚未登录";
+  document.getElementById("outlookState").textContent = data.outlook.connected ? "已登录" : "尚未登录";
+}
+
 function fill(data) {
   document.getElementById("watchGmail").checked = data.watchGmail;
   document.getElementById("watchOutlook").checked = data.watchOutlook;
@@ -85,12 +98,7 @@ function fill(data) {
   document.getElementById("gmailClientId").value = data.gmail.clientId || "";
   document.getElementById("outlookClientId").value = data.outlook.clientId || "";
   document.getElementById("outlookTenant").value = data.outlook.tenantId || "common";
-  document.getElementById("gmailSecretHint").textContent = data.gmail.hasClientSecret ? "已保存" : "尚未保存";
-  document.getElementById("outlookSecretHint").textContent = data.outlook.hasClientSecret ? "已保存" : "尚未保存";
-  document.getElementById("gmailState").textContent = data.gmail.connected
-    ? ("已登录" + (data.gmail.account ? " " + data.gmail.account : ""))
-    : "尚未登录";
-  document.getElementById("outlookState").textContent = data.outlook.connected ? "已登录" : "尚未登录";
+  fillStatus(data);
 }
 
 function payload() {
@@ -122,26 +130,45 @@ function showHandled(items) {
 }
 
 async function refresh() {
-  fill(await api("/api/settings"));
+  const data = await api("/api/settings");
+  if (edited) fillStatus(data);
+  else fill(data);
   const handled = await api("/api/handled");
   showHandled(handled.items || []);
+}
+
+async function saveSettings() {
+  const data = await api("/api/settings", payload());
+  fill(data);
+  edited = false;
+  document.getElementById("gmailClientSecret").value = "";
+  document.getElementById("outlookClientSecret").value = "";
+  statusEl.textContent = "设置已保存。";
+  return data;
 }
 
 document.getElementById("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
-    fill(await api("/api/settings", payload()));
-    document.getElementById("gmailClientSecret").value = "";
-    document.getElementById("outlookClientSecret").value = "";
-    statusEl.textContent = "设置已保存。";
+    await saveSettings();
   } catch (error) {
     statusEl.textContent = error.message;
   }
 });
 
+for (const id of ["watchGmail", "watchOutlook", "trashSpam"]) {
+  document.getElementById(id).addEventListener("change", async () => {
+    try {
+      await saveSettings();
+    } catch (error) {
+      statusEl.textContent = error.message;
+    }
+  });
+}
+
 async function login(provider) {
   try {
-    await api("/api/settings", payload());
+    await saveSettings();
     const result = await api("/api/login/" + provider, {});
     statusEl.textContent = result.message;
     setTimeout(refresh, 1500);

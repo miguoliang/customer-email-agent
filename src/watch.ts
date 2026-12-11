@@ -190,6 +190,53 @@ function remember(ids: string[], id: string): string[] {
   return next.slice(-400);
 }
 
+function importanceSentence(importance: string | undefined): string {
+  if (importance === "important") return "这封比较重要，建议先看。";
+  if (importance === "low") return "这封不太要紧，可以稍后看。";
+  return "这封是普通邮件，不用马上处理。";
+}
+
+function categorySentence(category: string | undefined): string {
+  if (category === "reply") return "类型：需要回复的邮件。";
+  if (category === "notice") return "类型：通知，一般不用回复。";
+  if (category === "receipt") return "类型：账单或回执。";
+  if (category === "bug") return "类型：缺陷报告。";
+  if (category === "spam") return "类型：垃圾邮件。";
+  return "类型：普通邮件。";
+}
+
+export function formatHandledStatus(input: {
+  subject: string;
+  importance?: string;
+  category?: string;
+  summary?: string;
+  suggestion?: string;
+  action?: string;
+  draftPath: string;
+  disposition: string;
+}): { headline: string; detail: string } {
+  const headline =
+    input.importance === "important"
+      ? "看完了一封比较重要的邮件"
+      : input.importance === "low"
+        ? "看完了一封不太要紧的邮件"
+        : "看完了一封普通邮件";
+  const lines = [
+    `主题：${input.subject || "（无主题）"}`,
+    importanceSentence(input.importance),
+    categorySentence(input.category),
+  ];
+  if (input.summary) lines.push(`内容大意：${input.summary}`);
+  if (input.suggestion) lines.push(`建议：${input.suggestion}`);
+  if (input.draftPath) lines.push(`已写好回复草稿，还没有发出。草稿在：${input.draftPath}`);
+  else lines.push("没有写回复草稿。");
+  if (input.disposition === "trashed") lines.push("这封已移到已删除邮件，可以从那里恢复。");
+  else if (input.disposition === "trash_failed") lines.push(input.action || "垃圾邮件没有移走，仍留在收件箱。");
+  else lines.push("这封还在收件箱里，没有删除。");
+  lines.push("没有发出任何邮件。");
+  return { headline, detail: lines.join("\n") };
+}
+
 export async function pollOnce(options: {
   root: string;
   dir?: string;
@@ -226,7 +273,7 @@ export async function pollOnce(options: {
         ...latest,
         notice: "error",
         headline: `${provider === "gmail" ? "Gmail" : "Outlook"} 还没有登录`,
-        detail: "打开设置，用浏览器完成登录。",
+        detail: "在 .env 里填好客户端信息，然后运行 npm run login -- outlook。Gmail 用 npm run login -- gmail。",
         provider,
       };
       continue;
@@ -344,12 +391,21 @@ export async function pollOnce(options: {
           },
           dir,
         );
-        const importanceLabel = result.importance === "important" ? "重要" : result.importance === "low" ? "较低" : "";
+        const shown = formatHandledStatus({
+          subject: message.subject,
+          importance: result.importance,
+          category: result.category,
+          summary: result.summary,
+          suggestion: result.suggestion || action,
+          action,
+          draftPath,
+          disposition,
+        });
         latest = {
           watching: true,
           notice: "done",
-          headline: result.importance === "important" ? "重要邮件已处理" : "新邮件已处理",
-          detail: `${importanceLabel ? `${importanceLabel} · ` : ""}${message.subject || "（无主题）"} · ${result.suggestion || action || result.stopReason}${draftPath ? " · 草稿已保存" : ""}${disposition === "trashed" ? " · 已移到已删除邮件" : ""}`,
+          headline: shown.headline,
+          detail: shown.detail,
           provider,
           messageId: message.id,
           subject: message.subject,

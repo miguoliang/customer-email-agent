@@ -12,8 +12,7 @@
     "mail": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/index.ts mail",
     "process": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/index.ts process",
     "watch": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/index.ts watch",
-    "settings": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/index.ts settings",
-    "panel": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/index.ts panel",
+    "login": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/index.ts login",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
     "check": "tsc --noEmit"
   },

@@ -114,9 +114,13 @@ That folder should contain `inbox` with `.txt` files. Each file uses `From`, `Su
 
 ## Watch a mailbox
 
-`npm run watch` checks Gmail or Outlook on an interval. Hotmail and Outlook.com use the Outlook login. A personal Microsoft account uses the tenant `consumers`.
+`npm run watch` checks Gmail or Outlook on an interval. Configuration comes from `.env` in the project root. Hotmail and Outlook.com use the Outlook settings. A personal Microsoft account uses `OUTLOOK_TENANT_ID=consumers`.
 
-Open the settings page printed by the command. Save your own client id, sign in with the browser, and turn on the mailbox to watch. The first check handles unread inbox mail. Later checks handle messages that were not seen before.
+Copy `.env.example` to `.env`. Set `MAILBOX=outlook` or `MAILBOX=gmail`, and fill in the client id. For Outlook, `OUTLOOK_CLIENT_ID` is enough to start login. For Gmail, also set `GMAIL_CLIENT_SECRET`. Then run `npm run login -- outlook` or `npm run login -- gmail`. The command prints a browser address. After you sign in, the access token and refresh token are written back to `.env`. You can also paste `OUTLOOK_ACCESS_TOKEN` or `OUTLOOK_REFRESH_TOKEN` yourself.
+
+`WATCH_OUTLOOK=1` and `WATCH_GMAIL=1` can turn each mailbox on. `TRASH_SPAM=0` leaves spam in place. `POLL_SECONDS` sets the check interval.
+
+The first check handles unread inbox mail. Later checks handle messages that were not seen before. Results are printed in the terminal.
 
 Each handled message gets a category, an importance of important, normal, or low, a short summary, and a handling suggestion. A message that asks for a reply gets a local draft. The draft is not sent.
 
@@ -125,7 +129,3 @@ Clear spam, such as a prize claim or a password check that points at a link, is 
 Login asks for Gmail modify access or Outlook read-write access, so spam can be moved. An earlier read-only login needs to sign in again.
 
 `npm run mail` reads one chosen message and writes the same kind of local handling note.
-
-## Other files in this repository
-
-A local settings page and a desktop panel are present in the source. The demo command stays `npm run demo`.

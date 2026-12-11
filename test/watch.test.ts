@@ -69,7 +69,7 @@ test("settings page and API do not return saved secrets", async () => {
     const page = await fetch(server.url);
     const html = await page.text();
     assert.equal(page.status, 200);
-    assert.match(html, /客户邮件设置/);
+    assert.match(html, /邮箱处理设置/);
     assert.equal(html.includes("gmail-secret-value"), false);
 
     const listed = await fetch(new URL("/api/settings", server.url));
@@ -90,13 +90,14 @@ test("settings page and API do not return saved secrets", async () => {
   }
 });
 
-test("Gmail login URL asks only for read access and uses PKCE", () => {
+test("Gmail login URL asks for modify access and uses PKCE", () => {
   const settings = emptySettings();
   settings.gmail.clientId = "gmail-client";
   const pkce = createPkce();
   assert.equal(pkce.verifier.length >= 43, true);
   const url = new URL(authorizationUrl("gmail", settings, "http://127.0.0.1:9", "state-1", pkce.challenge));
   assert.equal(url.searchParams.get("scope"), GMAIL_SCOPE);
+  assert.match(GMAIL_SCOPE, /gmail\.modify/);
   assert.equal(url.searchParams.get("code_challenge_method"), "S256");
   assert.equal(url.searchParams.get("access_type"), "offline");
   assert.equal(url.href.includes("gmail-secret"), false);
@@ -117,6 +118,7 @@ test("the first inbox check remembers existing mail, and a later message is draf
   const fetchImpl: FetchLike = async (url, init) => {
     methods.push(init?.method ?? "GET");
     if (url.includes("/messages?")) {
+      if (url.includes("UNREAD")) return jsonResponse({ messages: [] });
       return jsonResponse({ messages: ids.map((id) => ({ id })) });
     }
     const id = decodeURIComponent(url.split("/messages/")[1]?.split("?")[0] ?? "");
@@ -159,6 +161,83 @@ test("the first inbox check remembers existing mail, and a later message is draf
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+test("a new ordinary message is marked important and kept, and clear spam is moved to trash", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "customer-email-filter-"));
+  const settings = emptySettings();
+  settings.watchGmail = true;
+  settings.trashSpam = true;
+  settings.gmail.clientId = "gmail-client";
+  settings.gmail.accessToken = "gmail-access-value";
+  settings.gmail.accessExpiresAt = Date.now() + 60_000;
+  saveSettings(settings, dir);
+
+  let ids = ["old-1"];
+  const calls: Array<{ url: string; method: string }> = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    calls.push({ url, method: init?.method ?? "GET" });
+    if (url.includes("/trash")) return jsonResponse({ id: "spam-1" });
+    if (url.includes("/messages?")) {
+      if (url.includes("UNREAD")) return jsonResponse({ messages: [] });
+      return jsonResponse({ messages: ids.map((id) => ({ id })) });
+    }
+    const id = decodeURIComponent(url.split("/messages/")[1]?.split("?")[0] ?? "");
+    if (id === "ask-1") {
+      return jsonResponse({
+        id,
+        payload: {
+          mimeType: "text/plain",
+          headers: [
+            { name: "From", value: "li@example.com" },
+            { name: "To", value: "miguoliang@hotmail.com" },
+            { name: "Subject", value: "明天的时间" },
+          ],
+          body: { data: encode("请问明天下午三点是否方便通话？请回复。") },
+        },
+      });
+    }
+    return jsonResponse({
+      id,
+      payload: {
+        mimeType: "text/plain",
+        headers: [
+          { name: "From", value: "winner@example.com" },
+          { name: "Subject", value: "You have won" },
+        ],
+        body: { data: encode("Claim your prize now.") },
+      },
+    });
+  };
+
+  await pollOnce({ root, dir, fetchImpl });
+  ids = ["ask-1", "old-1"];
+  const asked = await pollOnce({ root, dir, fetchImpl });
+  assert.equal(asked.notice, "done");
+  assert.equal(asked.headline, "重要邮件已处理");
+  assert.match(asked.detail, /重要/);
+  const kept = JSON.parse(await fs.readFile(path.join(dir, "handled.json"), "utf8")) as Array<{
+    importance: string;
+    disposition: string;
+    suggestion: string;
+  }>;
+  assert.equal(kept[0]?.importance, "important");
+  assert.equal(kept[0]?.disposition, "kept");
+  assert.match(kept[0]?.suggestion ?? "", /确认草稿/);
+
+  ids = ["spam-1", "ask-1", "old-1"];
+  const spam = await pollOnce({ root, dir, fetchImpl });
+  assert.equal(spam.notice, "done");
+  assert.match(spam.detail, /已移到已删除邮件/);
+  assert.equal(calls.some((call) => call.method === "POST" && call.url.includes("/messages/spam-1/trash")), true);
+  assert.equal(calls.some((call) => call.method === "POST" && call.url.includes("/messages/ask-1/trash")), false);
+  const handled = JSON.parse(await fs.readFile(path.join(dir, "handled.json"), "utf8")) as Array<{
+    category: string;
+    disposition: string;
+  }>;
+  assert.equal(handled[0]?.category, "spam");
+  assert.equal(handled[0]?.disposition, "trashed");
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
 test("Outlook inbox listing stays on GET requests", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "customer-email-outlook-"));
   const settings = emptySettings();
@@ -171,10 +250,11 @@ test("Outlook inbox listing stays on GET requests", async () => {
   const fetchImpl: FetchLike = async (url, init) => {
     methods.push(init?.method ?? "GET");
     assert.match(url, /graph\.microsoft\.com/);
+    if (url.includes("isRead")) return jsonResponse({ value: [] });
     return jsonResponse({ value: [{ id: "ol-old", subject: "Already here" }] });
   };
   const status = await pollOnce({ root, dir, fetchImpl });
   assert.equal(status.notice, "idle");
-  assert.deepEqual(methods, ["GET"]);
+  assert.deepEqual(methods, ["GET", "GET"]);
   await fs.rm(dir, { recursive: true, force: true });
 });

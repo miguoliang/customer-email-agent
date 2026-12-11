@@ -1,0 +1,5 @@
+From: li@example.com
+To: miguoliang@hotmail.com
+Subject: 明天的时间
+
+请问明天下午三点是否方便通话？请回复。

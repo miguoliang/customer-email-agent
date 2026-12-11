@@ -93,6 +93,39 @@ AGENT_MODEL=openai OPENAI_API_KEY=... npm run demo
 
 A custom model can implement `AgentModel` in `src/types.ts`: `choose` receives the email, repository path, allowed tools, stop conditions, and prior tool results, and returns one action.
 
+## Process a local mailbox
+
+`npm run process` runs the mailbox chain without signing in. It copies the sample messages into `work/local-mailbox`, handles each one, and prints a plain report. Important mail is listed first, with a summary and a handling suggestion. A message that asks for a reply gets a draft that is not sent. Clear spam is moved into `trash` and can be moved back. Newsletters and ordinary mail go to `processed`.
+
+```bash
+npm run process
+npm run watch -- --local
+```
+
+`npm run watch -- --local` keeps checking `work/local-mailbox/inbox`. A directory path can follow `--local`. Put `.txt` messages in that inbox.
+
+To process your own folder of message text files:
+
+```bash
+npm run process -- /path/to/mailbox
+```
+
+That folder should contain `inbox` with `.txt` files. Each file uses `From`, `Subject`, a blank line, and the body.
+
+## Watch a mailbox
+
+`npm run watch` checks Gmail or Outlook on an interval. Hotmail and Outlook.com use the Outlook login. A personal Microsoft account uses the tenant `consumers`.
+
+Open the settings page printed by the command. Save your own client id, sign in with the browser, and turn on the mailbox to watch. The first check handles unread inbox mail. Later checks handle messages that were not seen before.
+
+Each handled message gets a category, an importance of important, normal, or low, a short summary, and a handling suggestion. A message that asks for a reply gets a local draft. The draft is not sent.
+
+Clear spam, such as a prize claim or a password check that points at a link, is moved to trash or Deleted Items when that setting is on. It can be restored from there. Newsletters are summarized and left in the inbox. Ordinary mail is not deleted.
+
+Login asks for Gmail modify access or Outlook read-write access, so spam can be moved. An earlier read-only login needs to sign in again.
+
+`npm run mail` reads one chosen message and writes the same kind of local handling note.
+
 ## Other files in this repository
 
-Mailbox reading, mailbox watching, a local settings page, and a desktop panel are present in the source. They are outside the demo above. The command to review is `npm run demo`. Removing those files would also remove the tests that cover them, so they stay in the tree.
+A local settings page and a desktop panel are present in the source. The demo command stays `npm run demo`.

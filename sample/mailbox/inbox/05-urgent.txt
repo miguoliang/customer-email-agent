@@ -1,0 +1,5 @@
+From: chen@example.com
+To: miguoliang@hotmail.com
+Subject: 合同截止
+
+合同明天截止，请尽快确认条款。

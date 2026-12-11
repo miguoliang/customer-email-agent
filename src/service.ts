@@ -34,7 +34,7 @@ export async function runService(options: { openPage: boolean; showPanel: boolea
   if (options.openPage) openSettings(server.url);
 
   console.log(`设置页面: ${server.url}`);
-  console.log("监视已启动。草稿只保存在本地，不会发送邮件。");
+  console.log("监视已启动。新邮件会标出是否重要，并给出处理建议。需要回复时会保存草稿。邮件不会发出。明确的垃圾邮件会移到已删除邮件。");
 
   let busy = false;
   let lastPoll = 0;
@@ -45,7 +45,10 @@ export async function runService(options: { openPage: boolean; showPanel: boolea
     busy = true;
     lastPoll = Date.now();
     try {
-      await pollOnce({ root, dir, settingsUrl: server.url });
+      const status = await pollOnce({ root, dir, settingsUrl: server.url });
+      if (status.notice === "done" || status.notice === "error") {
+        console.log(`${status.headline}: ${status.detail}`);
+      }
     } catch (error) {
       const status = idleStatus(server.url);
       status.notice = "error";

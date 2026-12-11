@@ -1,0 +1,5 @@
+From: winner@example.com
+To: miguoliang@hotmail.com
+Subject: You have won
+
+Claim your prize now.

@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { createDemoModel } from "./demo-model.ts";
 import { loadProjectEnv } from "./env.ts";
 import { runLoop } from "./loop.ts";
+import { copyDir as copyLocalDir, formatLocalReport, processLocalMailbox } from "./local-box.ts";
+import { handleMail } from "./mail-handler.ts";
 import { readChosenMessage, summarizeMessage } from "./mailbox.ts";
 import { createRealModel, selectModelKind } from "./real-model.ts";
 import { runService } from "./service.ts";
@@ -88,11 +90,63 @@ async function mail(): Promise<void> {
   try {
     const message = await readChosenMessage();
     console.log(`Read ${summarizeMessage(message)}`);
-    await runOnEmail(message.text, false);
+    const handled = await handleMail(root, message.text);
+    console.log(`Category: ${handled.category}`);
+    console.log(`Importance: ${handled.importance}`);
+    console.log(`Suggestion: ${handled.suggestion}`);
+    console.log(`Summary: ${handled.summary}`);
+    console.log(`Action: ${handled.action}`);
+    console.log(`Reply sent: ${handled.replySent}`);
+    console.log(`Note: ${handled.notePath}`);
+    if (handled.draftReply) console.log(`Draft saved: ${path.join(handled.runDir, "draft-reply.txt")}`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Mailbox read failed.");
     process.exitCode = 1;
   }
+}
+
+async function processLocal(): Promise<void> {
+  const given = process.argv[3];
+  const boxDir = given ? path.resolve(given) : path.join(root, "work", "local-mailbox");
+  if (!given) {
+    await fs.rm(boxDir, { recursive: true, force: true });
+    await copyLocalDir(path.join(root, "sample", "mailbox"), boxDir);
+  }
+  const handled = await processLocalMailbox(root, boxDir, true);
+  process.stdout.write(formatLocalReport(handled));
+  console.log(`邮箱目录: ${boxDir}`);
+  console.log(`报告: ${path.join(boxDir, "report.txt")}`);
+}
+
+async function watchLocal(): Promise<void> {
+  const given = process.argv[3] && process.argv[3] !== "--local" ? process.argv[3] : process.argv[4];
+  const boxDir = given ? path.resolve(given) : path.join(root, "work", "local-mailbox");
+  await fs.mkdir(path.join(boxDir, "inbox"), { recursive: true });
+  console.log(`正在监视本地邮箱: ${boxDir}`);
+  console.log("把邮件文本放进 inbox。重要邮件会排在前面并给出建议。明确的垃圾邮件会移到 trash。邮件不会发出。");
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const handled = await processLocalMailbox(root, boxDir, true);
+      if (handled.length > 0) process.stdout.write(formatLocalReport(handled));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "本地邮箱处理失败。");
+    } finally {
+      busy = false;
+    }
+  };
+  await tick();
+  const timer = setInterval(() => {
+    void tick();
+  }, 2000);
+  const stop = () => {
+    clearInterval(timer);
+    process.exit(0);
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
 }
 
 const command = process.argv[2] ?? "demo";
@@ -100,13 +154,19 @@ if (command === "demo") {
   await demo();
 } else if (command === "mail") {
   await mail();
+} else if (command === "process") {
+  await processLocal();
 } else if (command === "watch") {
-  await runService({ openPage: false, showPanel: true });
+  if (process.argv[3] === "--local" || process.env.LOCAL_MAILBOX === "1") {
+    await watchLocal();
+  } else {
+    await runService({ openPage: false, showPanel: process.platform === "darwin" });
+  }
 } else if (command === "settings") {
   await runService({ openPage: true, showPanel: true });
 } else if (command === "panel") {
   await runService({ openPage: false, showPanel: true });
 } else {
-  console.error("Usage: npm run demo | npm run mail | npm run watch | npm run settings");
+  console.error("Usage: npm run demo | npm run mail | npm run process | npm run watch | npm run settings");
   process.exitCode = 1;
 }

@@ -1,0 +1,12 @@
+From: ada.chen@examplecorp.com
+To: support@examplecorp.com
+Subject: SAVE10 makes the checkout total go up
+
+Hello,
+
+I found a bug. When I apply the coupon SAVE10 at checkout, the total increases instead of taking 10 percent off. On a 100 order the total becomes 110.
+
+Please fix this bug and reply to confirm what changed.
+
+Thanks,
+Ada Chen

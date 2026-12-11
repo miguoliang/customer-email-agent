@@ -1,0 +1,84 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createDemoModel } from "./demo-model.ts";
+import { runLoop } from "./loop.ts";
+import { createRealModel, selectModelKind } from "./real-model.ts";
+import type { AgentModel } from "./types.ts";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+async function copyDir(from: string, to: string): Promise<void> {
+  await fs.mkdir(to, { recursive: true });
+  const entries = await fs.readdir(from, { withFileTypes: true });
+  for (const entry of entries) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) await copyDir(source, target);
+    else await fs.copyFile(source, target);
+  }
+}
+
+function pickModel(): AgentModel {
+  // npm run demo stays deterministic unless a real model is explicitly requested.
+  if (process.env.AGENT_MODEL === "openai" || process.env.AGENT_MODEL === "anthropic") {
+    return createRealModel(process.env.AGENT_MODEL);
+  }
+  if (process.env.AGENT_MODEL === "auto") {
+    const kind = selectModelKind();
+    if (kind === "openai" || kind === "anthropic") return createRealModel(kind);
+  }
+  return createDemoModel();
+}
+
+async function demo(): Promise<void> {
+  const email = await fs.readFile(path.join(root, "sample/email.txt"), "utf8");
+  const workRepo = path.join(root, "work", "checkout");
+  const stamp = new Date().toISOString().replaceAll(":", "-");
+  const runDir = path.join(root, "runs", stamp);
+  await fs.rm(workRepo, { recursive: true, force: true });
+  await copyDir(path.join(root, "sample/checkout"), workRepo);
+
+  const model = pickModel();
+  console.log(`Model: ${model.name}`);
+  console.log(`Repository: ${workRepo}`);
+  console.log(`Run log: ${runDir}`);
+
+  const result = await runLoop({
+    email,
+    repoPath: workRepo,
+    runDir,
+    model,
+    maxSteps: 12,
+    timeLimitMs: 30_000,
+  });
+
+  for (const step of result.steps) {
+    console.log("");
+    console.log(`Step ${step.step} [${step.decision}] ${step.action.tool}`);
+    console.log(`Thought: ${step.thought}`);
+    if (step.action.purpose) console.log(`Purpose: ${step.action.purpose}`);
+    console.log(`Args: ${JSON.stringify(step.action.args)}`);
+    if (step.result) console.log(`Result:\n${step.result}`);
+    if (step.stopReason) console.log(`Stop: ${step.stopReason}`);
+  }
+
+  console.log("");
+  console.log(`Stopped: ${result.stopReason}`);
+  console.log(`Tests verified: ${result.testsVerified}`);
+  console.log(`Reply sent: ${result.replySent}`);
+  console.log(`Draft reply:\n${result.draftReply ?? "(none)"}`);
+  console.log(`Recorded steps: ${path.join(runDir, "steps.jsonl")}`);
+
+  if (result.stopReason !== "verified_and_drafted" || result.replySent) {
+    process.exitCode = 1;
+  }
+}
+
+const command = process.argv[2] ?? "demo";
+if (command !== "demo") {
+  console.error("Usage: npm run demo");
+  process.exitCode = 1;
+} else {
+  await demo();
+}

@@ -1,0 +1,5 @@
+{
+  "orders": [
+    { "id": "ord_100", "customer": "Ada Chen", "total": 100 }
+  ]
+}

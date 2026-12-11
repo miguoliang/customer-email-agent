@@ -6,6 +6,7 @@ import { loadProjectEnv } from "./env.ts";
 import { runLoop } from "./loop.ts";
 import { readChosenMessage, summarizeMessage } from "./mailbox.ts";
 import { createRealModel, selectModelKind } from "./real-model.ts";
+import { runService } from "./service.ts";
 import type { AgentModel } from "./types.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -99,7 +100,13 @@ if (command === "demo") {
   await demo();
 } else if (command === "mail") {
   await mail();
+} else if (command === "watch") {
+  await runService({ openPage: false, showPanel: true });
+} else if (command === "settings") {
+  await runService({ openPage: true, showPanel: true });
+} else if (command === "panel") {
+  await runService({ openPage: false, showPanel: true });
 } else {
-  console.error("Usage: npm run demo | npm run mail");
+  console.error("Usage: npm run demo | npm run mail | npm run watch | npm run settings");
   process.exitCode = 1;
 }

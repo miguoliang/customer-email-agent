@@ -81,3 +81,19 @@ For Outlook, set `OUTLOOK_ACCESS_TOKEN`, or set `OUTLOOK_CLIENT_ID` and `OUTLOOK
 Set `MAIL_MESSAGE_ID` to choose a message. `GMAIL_MESSAGE_ID` and `OUTLOOK_MESSAGE_ID` also work for their own mailbox. If no message id is set, the program reads the newest inbox message it can list.
 
 The command only reads mail. It does not send, delete, or change mailbox messages, and it does not create a draft on the server. The reply draft is saved under `runs/`. Console output for `npm run mail` summarizes the message and hides the body.
+
+## Watch mailboxes
+
+`npm run settings` starts the local settings page and the always-on-top mail panel. `npm run watch` starts the same service and panel without opening the browser.
+
+The settings page is served only on this machine. Mailbox client ids, secrets, and login tokens are stored under `~/Library/Application Support/CustomerEmailAgent/`, outside the repository.
+
+Choose Gmail, Outlook, or both. Save the client id, and the client secret when the provider issued one. Then use the browser login button. The program starts the consent flow and keeps the returned tokens locally. It does not ask for a pasted access token.
+
+On the first check, messages already in the inbox are remembered and left alone. Later messages are read, passed through the existing loop, and saved as a local draft. Mail is not sent, and mailbox messages are not changed.
+
+The panel stays above other windows. It shows a notice when a new message arrives, then the processing result. Its background is a rounded shape that is not fully transparent. Dragging stops at every screen edge, including the far right, so the whole window stays on screen.
+
+Menu bar item `CE` can show or hide the panel, open settings, or reveal the latest draft. Clicking the panel opens the settings page.
+
+Gmail login needs a Google Cloud project with the Gmail API enabled, an OAuth consent screen, and a Desktop app client id and secret. Outlook login needs a Microsoft app registration with a client id, the Mobile and desktop platform redirect `http://localhost`, and public client flows allowed. A client secret is optional for Outlook.

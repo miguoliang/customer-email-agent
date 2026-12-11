@@ -5,15 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { authorizationUrl, createPkce, GMAIL_SCOPE } from "../src/oauth.ts";
-import { startSettingsServer } from "../src/settings-server.ts";
-import {
-  emptySettings,
-  loadSettings,
-  publicSettings,
-  saveSettings,
-  secretsPath,
-  settingsPath,
-} from "../src/store.ts";
+import { emptySettings, loadSettings, resetRuntimeTokens } from "../src/store.ts";
 import { pollOnce } from "../src/watch.ts";
 import type { FetchLike } from "../src/mailbox.ts";
 import { processEmail } from "../src/handler.ts";
@@ -31,63 +23,66 @@ function encode(text: string): string {
   return Buffer.from(text, "utf8").toString("base64url");
 }
 
-test("settings keep secrets out of the public file and out of the public view", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "customer-email-settings-"));
-  const settings = emptySettings();
-  settings.watchGmail = true;
-  settings.gmail.clientId = "gmail-client";
-  settings.gmail.clientSecret = "gmail-secret-value";
-  settings.gmail.refreshToken = "gmail-refresh-value";
-  settings.gmail.accessToken = "gmail-access-value";
-  saveSettings(settings, dir);
+const ENV_KEYS = [
+  "MAILBOX",
+  "WATCH_GMAIL",
+  "WATCH_OUTLOOK",
+  "TRASH_SPAM",
+  "POLL_SECONDS",
+  "GMAIL_CLIENT_ID",
+  "GMAIL_CLIENT_SECRET",
+  "GMAIL_REFRESH_TOKEN",
+  "GMAIL_ACCESS_TOKEN",
+  "OUTLOOK_CLIENT_ID",
+  "OUTLOOK_CLIENT_SECRET",
+  "OUTLOOK_REFRESH_TOKEN",
+  "OUTLOOK_ACCESS_TOKEN",
+  "OUTLOOK_TENANT_ID",
+  "CUSTOMER_EMAIL_AGENT_ENV",
+] as const;
 
-  const publicText = await fs.readFile(settingsPath(dir), "utf8");
-  const secretText = await fs.readFile(secretsPath(dir), "utf8");
-  assert.equal(publicText.includes("gmail-secret-value"), false);
-  assert.equal(publicText.includes("gmail-refresh-value"), false);
-  assert.equal(publicText.includes("gmail-access-value"), false);
-  assert.equal(secretText.includes("gmail-secret-value"), true);
-  const mode = (await fs.stat(secretsPath(dir))).mode & 0o777;
-  assert.equal(mode, 0o600);
-
-  const view = JSON.stringify(publicSettings(loadSettings(dir)));
-  assert.equal(view.includes("gmail-secret-value"), false);
-  assert.equal(view.includes("gmail-refresh-value"), false);
-  assert.match(view, /"hasClientSecret":true/);
-  await fs.rm(dir, { recursive: true, force: true });
-});
-
-test("settings page and API do not return saved secrets", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "customer-email-server-"));
-  const settings = emptySettings();
-  settings.gmail.clientId = "gmail-client";
-  settings.gmail.clientSecret = "gmail-secret-value";
-  settings.gmail.refreshToken = "gmail-refresh-value";
-  saveSettings(settings, dir);
-  const server = await startSettingsServer({ dir, port: 0 });
-  try {
-    const page = await fetch(server.url);
-    const html = await page.text();
-    assert.equal(page.status, 200);
-    assert.match(html, /邮箱处理设置/);
-    assert.equal(html.includes("gmail-secret-value"), false);
-
-    const listed = await fetch(new URL("/api/settings", server.url));
-    const body = await listed.text();
-    assert.equal(body.includes("gmail-secret-value"), false);
-    assert.equal(body.includes("gmail-refresh-value"), false);
-    assert.match(body, /gmail-client/);
-
-    const saved = await fetch(new URL("/api/settings", server.url), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ watchGmail: true }),
+function withEnv(values: Record<string, string>, run: () => Promise<void> | void): Promise<void> {
+  const previous: Record<string, string | undefined> = {};
+  for (const key of ENV_KEYS) previous[key] = process.env[key];
+  for (const key of ENV_KEYS) delete process.env[key];
+  for (const [key, value] of Object.entries(values)) process.env[key] = value;
+  resetRuntimeTokens();
+  return Promise.resolve()
+    .then(run)
+    .finally(() => {
+      for (const key of ENV_KEYS) {
+        const value = previous[key];
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      resetRuntimeTokens();
     });
-    assert.equal(saved.status, 403);
-  } finally {
-    await server.close();
-    await fs.rm(dir, { recursive: true, force: true });
-  }
+}
+
+test("mailbox settings are read from the environment", async () => {
+  await withEnv(
+    {
+      MAILBOX: "outlook",
+      OUTLOOK_CLIENT_ID: "outlook-client",
+      OUTLOOK_CLIENT_SECRET: "outlook-secret-value",
+      OUTLOOK_REFRESH_TOKEN: "outlook-refresh-value",
+      OUTLOOK_ACCESS_TOKEN: "outlook-access-value",
+      OUTLOOK_TENANT_ID: "consumers",
+      TRASH_SPAM: "0",
+      POLL_SECONDS: "15",
+    },
+    () => {
+      const settings = loadSettings();
+      assert.equal(settings.watchOutlook, true);
+      assert.equal(settings.watchGmail, false);
+      assert.equal(settings.trashSpam, false);
+      assert.equal(settings.pollSeconds, 15);
+      assert.equal(settings.outlook.clientId, "outlook-client");
+      assert.equal(settings.outlook.tenantId, "consumers");
+      assert.equal(settings.outlook.clientSecret, "outlook-secret-value");
+      assert.equal(settings.outlook.refreshToken, "outlook-refresh-value");
+    },
+  );
 });
 
 test("Gmail login URL asks for modify access and uses PKCE", () => {
@@ -105,13 +100,15 @@ test("Gmail login URL asks for modify access and uses PKCE", () => {
 
 test("the first inbox check remembers existing mail, and a later message is drafted locally", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "customer-email-watch-"));
-  const settings = emptySettings();
-  settings.watchGmail = true;
-  settings.gmail.clientId = "gmail-client";
-  settings.gmail.clientSecret = "gmail-secret-value";
-  settings.gmail.accessToken = "gmail-access-value";
-  settings.gmail.accessExpiresAt = Date.now() + 60_000;
-  saveSettings(settings, dir);
+  await withEnv(
+    {
+      MAILBOX: "gmail",
+      GMAIL_CLIENT_ID: "gmail-client",
+      GMAIL_CLIENT_SECRET: "gmail-secret-value",
+      GMAIL_ACCESS_TOKEN: "gmail-access-value",
+      CUSTOMER_EMAIL_AGENT_ENV: path.join(dir, ".env"),
+    },
+    async () => {
 
   let ids = ["old-1"];
   const methods: string[] = [];
@@ -159,17 +156,21 @@ test("the first inbox check remembers existing mail, and a later message is draf
   assert.equal(statusText.includes("gmail-access-value"), false);
   assert.equal(statusText.includes("Please fix this bug"), false);
   await fs.rm(dir, { recursive: true, force: true });
+    },
+  );
 });
 
 test("a new ordinary message is marked important and kept, and clear spam is moved to trash", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "customer-email-filter-"));
-  const settings = emptySettings();
-  settings.watchGmail = true;
-  settings.trashSpam = true;
-  settings.gmail.clientId = "gmail-client";
-  settings.gmail.accessToken = "gmail-access-value";
-  settings.gmail.accessExpiresAt = Date.now() + 60_000;
-  saveSettings(settings, dir);
+  await withEnv(
+    {
+      MAILBOX: "gmail",
+      TRASH_SPAM: "1",
+      GMAIL_CLIENT_ID: "gmail-client",
+      GMAIL_ACCESS_TOKEN: "gmail-access-value",
+      CUSTOMER_EMAIL_AGENT_ENV: path.join(dir, ".env"),
+    },
+    async () => {
 
   let ids = ["old-1"];
   const calls: Array<{ url: string; method: string }> = [];
@@ -236,16 +237,20 @@ test("a new ordinary message is marked important and kept, and clear spam is mov
   assert.equal(handled[0]?.category, "spam");
   assert.equal(handled[0]?.disposition, "trashed");
   await fs.rm(dir, { recursive: true, force: true });
+    },
+  );
 });
 
 test("Outlook inbox listing stays on GET requests", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "customer-email-outlook-"));
-  const settings = emptySettings();
-  settings.watchOutlook = true;
-  settings.outlook.clientId = "outlook-client";
-  settings.outlook.accessToken = "outlook-access-value";
-  settings.outlook.accessExpiresAt = Date.now() + 60_000;
-  saveSettings(settings, dir);
+  await withEnv(
+    {
+      MAILBOX: "outlook",
+      OUTLOOK_CLIENT_ID: "outlook-client",
+      OUTLOOK_ACCESS_TOKEN: "outlook-access-value",
+      CUSTOMER_EMAIL_AGENT_ENV: path.join(dir, ".env"),
+    },
+    async () => {
   const methods: string[] = [];
   const fetchImpl: FetchLike = async (url, init) => {
     methods.push(init?.method ?? "GET");
@@ -257,4 +262,6 @@ test("Outlook inbox listing stays on GET requests", async () => {
   assert.equal(status.notice, "idle");
   assert.deepEqual(methods, ["GET", "GET"]);
   await fs.rm(dir, { recursive: true, force: true });
+    },
+  );
 });

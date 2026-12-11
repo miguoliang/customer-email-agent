@@ -7,6 +7,7 @@ import { runLoop } from "./loop.ts";
 import { copyDir as copyLocalDir, formatLocalReport, processLocalMailbox } from "./local-box.ts";
 import { handleMail } from "./mail-handler.ts";
 import { readChosenMessage, summarizeMessage } from "./mailbox.ts";
+import { startLogin } from "./oauth.ts";
 import { createRealModel, selectModelKind } from "./real-model.ts";
 import { runService } from "./service.ts";
 import type { AgentModel } from "./types.ts";
@@ -160,13 +161,24 @@ if (command === "demo") {
   if (process.argv[3] === "--local" || process.env.LOCAL_MAILBOX === "1") {
     await watchLocal();
   } else {
-    await runService({ openPage: false, showPanel: process.platform === "darwin" });
+    await runService();
   }
-} else if (command === "settings") {
-  await runService({ openPage: true, showPanel: true });
-} else if (command === "panel") {
-  await runService({ openPage: false, showPanel: true });
+} else if (command === "login") {
+  const provider = process.argv[3] === "gmail" ? "gmail" : process.argv[3] === "outlook" || process.argv[3] === "hotmail" || !process.argv[3] ? "outlook" : null;
+  if (!provider) {
+    console.error("Usage: npm run login -- outlook");
+    process.exitCode = 1;
+  } else {
+    try {
+      const started = await startLogin(provider);
+      await started.finished;
+      console.log(provider === "gmail" ? "Gmail 登录已完成，令牌已写入 .env。" : "Outlook 登录已完成，令牌已写入 .env。");
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "登录没有完成。");
+      process.exitCode = 1;
+    }
+  }
 } else {
-  console.error("Usage: npm run demo | npm run mail | npm run process | npm run watch | npm run settings");
+  console.error("Usage: npm run demo | npm run mail | npm run process | npm run watch | npm run login");
   process.exitCode = 1;
 }

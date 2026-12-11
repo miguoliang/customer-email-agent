@@ -210,7 +210,7 @@ export async function pollOnce(options: {
   if (watched.length === 0) {
     const status = idleStatus(settingsUrl);
     status.headline = "还没有选择要监视的邮箱";
-    status.detail = "在设置里勾选 Gmail 或 Outlook。";
+    status.detail = "在 .env 里设置 MAILBOX=outlook，或 WATCH_OUTLOOK=1、WATCH_GMAIL=1。";
     writeStatus(status, dir);
     return status;
   }

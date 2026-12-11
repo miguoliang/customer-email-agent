@@ -86,10 +86,10 @@ export async function startLogin(
   const settings = loadSettings(options.dir);
   const client = settings[provider];
   if (!client.clientId) {
-    throw new Error(provider === "gmail" ? "请先保存 Gmail 客户端 ID。" : "请先保存 Outlook 客户端 ID。");
+    throw new Error(provider === "gmail" ? "请先在 .env 里填写 GMAIL_CLIENT_ID。" : "请先在 .env 里填写 OUTLOOK_CLIENT_ID。");
   }
   if (provider === "gmail" && !client.clientSecret) {
-    throw new Error("请先保存 Gmail 客户端密钥。");
+    throw new Error("请先在 .env 里填写 GMAIL_CLIENT_SECRET。");
   }
 
   const pending: PendingLogin = {
@@ -135,7 +135,7 @@ export async function startLogin(
         }
         await exchangeCode(provider, code, pending, options.dir, options.fetchImpl ?? fetch);
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end("<!doctype html><meta charset=\"utf-8\"><p>登录已完成。可以关闭此页面，回到设置。</p>");
+        res.end("<!doctype html><meta charset=\"utf-8\"><p>登录已完成。可以关闭此页面。</p>");
         resolveDone("connected");
         server.close();
       } catch (error) {
@@ -150,6 +150,7 @@ export async function startLogin(
   const port = await listen(server, host);
   pending.redirectUri = provider === "gmail" ? `http://127.0.0.1:${port}` : `http://localhost:${port}`;
   const url = authorizationUrl(provider, settings, pending.redirectUri, pending.state, pkce.challenge);
+  console.log(`请在浏览器打开这个地址完成登录：${url}`);
   (options.openBrowser ?? openSystemBrowser)(url);
 
   const timeout = setTimeout(() => {
@@ -235,7 +236,7 @@ export async function accessTokenFor(
   if (client.accessToken && !client.refreshToken) return client.accessToken;
   if (!client.clientId || !client.refreshToken) {
     if (client.accessToken) return client.accessToken;
-    throw new Error(provider === "gmail" ? "Gmail 尚未登录。" : "Outlook 尚未登录。");
+    throw new Error(provider === "gmail" ? "Gmail 还没有访问令牌。请在 .env 里填写，或运行 npm run login -- gmail。" : "Outlook 还没有访问令牌。请在 .env 里填写，或运行 npm run login -- outlook。");
   }
 
   const body = new URLSearchParams({

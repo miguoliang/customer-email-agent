@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { projectRoot } from "./env.ts";
 
 export type ProviderName = "gmail" | "outlook";
 
@@ -42,11 +43,11 @@ export type SeenState = {
   ids: Record<string, string[]>;
 };
 
-const SECRET_KEYS = [
-  "clientSecret",
-  "refreshToken",
-  "accessToken",
-] as const;
+let runtimeTokens: Partial<Record<ProviderName, Pick<ProviderSecrets, "accessToken" | "refreshToken" | "accessExpiresAt" | "account">>> = {};
+
+export function envFilePath(): string {
+  return process.env.CUSTOMER_EMAIL_AGENT_ENV || path.join(projectRoot, ".env");
+}
 
 export function supportDir(): string {
   return (
@@ -78,6 +79,36 @@ export function emptySettings(): WatchSettings {
   };
 }
 
+function flag(value: string | undefined): boolean | null {
+  if (value === undefined || value === "") return null;
+  const normalized = value.trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(normalized)) return true;
+  if (["0", "false", "no", "off"].includes(normalized)) return false;
+  return null;
+}
+
+function envText(name: string): string {
+  return process.env[name]?.trim() ?? "";
+}
+
+function providerFromEnv(name: ProviderName): ProviderSecrets {
+  const prefix = name === "gmail" ? "GMAIL" : "OUTLOOK";
+  const provider = emptyProvider();
+  provider.clientId = envText(`${prefix}_CLIENT_ID`);
+  provider.clientSecret = envText(`${prefix}_CLIENT_SECRET`);
+  provider.refreshToken = envText(`${prefix}_REFRESH_TOKEN`);
+  provider.accessToken = envText(`${prefix}_ACCESS_TOKEN`);
+  if (name === "outlook") provider.tenantId = envText("OUTLOOK_TENANT_ID") || "consumers";
+  const cached = runtimeTokens[name];
+  if (cached?.accessToken) {
+    provider.accessToken = cached.accessToken;
+    provider.refreshToken = cached.refreshToken || provider.refreshToken;
+    provider.accessExpiresAt = cached.accessExpiresAt;
+    provider.account = cached.account;
+  }
+  return provider;
+}
+
 export function ensureSupportDir(dir = supportDir()): string {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
@@ -101,14 +132,6 @@ function writePrivate(file: string, value: unknown): void {
   fs.chmodSync(file, 0o600);
 }
 
-export function settingsPath(dir = supportDir()): string {
-  return path.join(dir, "settings.json");
-}
-
-export function secretsPath(dir = supportDir()): string {
-  return path.join(dir, "secrets.json");
-}
-
 export function statusPath(dir = supportDir()): string {
   return path.join(dir, "status.json");
 }
@@ -117,93 +140,78 @@ export function seenPath(dir = supportDir()): string {
   return path.join(dir, "seen.json");
 }
 
-export function loadSettings(dir = supportDir()): WatchSettings {
+export function loadSettings(_dir = supportDir()): WatchSettings {
   const base = emptySettings();
-  const pub = readJson<Partial<WatchSettings>>(settingsPath(dir), {});
-  const secrets = readJson<Partial<Record<ProviderName, Partial<ProviderSecrets>>>>(secretsPath(dir), {});
-  base.watchGmail = pub.watchGmail === true;
-  base.watchOutlook = pub.watchOutlook === true;
-  base.trashSpam = pub.trashSpam !== false;
-  if (typeof pub.pollSeconds === "number" && Number.isFinite(pub.pollSeconds)) {
-    base.pollSeconds = Math.min(300, Math.max(5, Math.round(pub.pollSeconds)));
-  }
-  for (const name of ["gmail", "outlook"] as const) {
-    const fromPub = (pub[name] ?? {}) as Partial<ProviderSecrets>;
-    const fromSecret = secrets[name] ?? {};
-    base[name] = {
-      ...emptyProvider(),
-      clientId: typeof fromPub.clientId === "string" ? fromPub.clientId : "",
-      tenantId: typeof fromPub.tenantId === "string" && fromPub.tenantId ? fromPub.tenantId : "common",
-      account: typeof fromPub.account === "string" ? fromPub.account : "",
-      clientSecret: typeof fromSecret.clientSecret === "string" ? fromSecret.clientSecret : "",
-      refreshToken: typeof fromSecret.refreshToken === "string" ? fromSecret.refreshToken : "",
-      accessToken: typeof fromSecret.accessToken === "string" ? fromSecret.accessToken : "",
-      accessExpiresAt: typeof fromSecret.accessExpiresAt === "number" ? fromSecret.accessExpiresAt : 0,
-    };
-  }
+  base.gmail = providerFromEnv("gmail");
+  base.outlook = providerFromEnv("outlook");
+  const mailbox = envText("MAILBOX").toLowerCase();
+  const watchGmail = flag(process.env.WATCH_GMAIL);
+  const watchOutlook = flag(process.env.WATCH_OUTLOOK);
+  base.watchGmail = watchGmail ?? (mailbox === "gmail" || (watchGmail === null && mailbox === "" && Boolean(base.gmail.accessToken || base.gmail.refreshToken)));
+  base.watchOutlook =
+    watchOutlook ??
+    (mailbox === "outlook" ||
+      mailbox === "hotmail" ||
+      (watchOutlook === null && mailbox === "" && Boolean(base.outlook.accessToken || base.outlook.refreshToken)));
+  if (mailbox === "gmail") base.watchOutlook = watchOutlook === true;
+  if (mailbox === "outlook" || mailbox === "hotmail") base.watchGmail = watchGmail === true;
+  const trash = flag(process.env.TRASH_SPAM);
+  base.trashSpam = trash ?? true;
+  const poll = Number(process.env.POLL_SECONDS);
+  if (Number.isFinite(poll) && poll > 0) base.pollSeconds = Math.min(300, Math.max(5, Math.round(poll)));
   return base;
 }
 
-export function saveSettings(settings: WatchSettings, dir = supportDir()): void {
-  ensureSupportDir(dir);
-  writePrivate(settingsPath(dir), {
-    watchGmail: settings.watchGmail,
-    watchOutlook: settings.watchOutlook,
-    trashSpam: settings.trashSpam,
-    pollSeconds: settings.pollSeconds,
+export function writeEnvValues(values: Record<string, string>, file = envFilePath()): void {
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    text = "";
+  }
+  const lines = text.length > 0 ? text.replace(/\n$/, "").split("\n") : [];
+  const seen = new Set<string>();
+  const next = lines.map((line) => {
+    const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=/);
+    if (!match) return line;
+    const key = match[1] ?? "";
+    if (!(key in values)) return line;
+    seen.add(key);
+    return `${key}=${values[key]}`;
+  });
+  for (const [key, value] of Object.entries(values)) {
+    if (!seen.has(key)) next.push(`${key}=${value}`);
+    process.env[key] = value;
+  }
+  fs.writeFileSync(file, `${next.join("\n")}\n`, { encoding: "utf8", mode: 0o600 });
+  fs.chmodSync(file, 0o600);
+}
+
+export function saveSettings(settings: WatchSettings, _dir = supportDir()): void {
+  runtimeTokens = {
     gmail: {
-      clientId: settings.gmail.clientId,
-      tenantId: settings.gmail.tenantId,
+      accessToken: settings.gmail.accessToken,
+      refreshToken: settings.gmail.refreshToken,
+      accessExpiresAt: settings.gmail.accessExpiresAt,
       account: settings.gmail.account,
     },
     outlook: {
-      clientId: settings.outlook.clientId,
-      tenantId: settings.outlook.tenantId,
+      accessToken: settings.outlook.accessToken,
+      refreshToken: settings.outlook.refreshToken,
+      accessExpiresAt: settings.outlook.accessExpiresAt,
       account: settings.outlook.account,
     },
-  });
-  writePrivate(secretsPath(dir), {
-    gmail: {
-      clientSecret: settings.gmail.clientSecret,
-      refreshToken: settings.gmail.refreshToken,
-      accessToken: settings.gmail.accessToken,
-      accessExpiresAt: settings.gmail.accessExpiresAt,
-    },
-    outlook: {
-      clientSecret: settings.outlook.clientSecret,
-      refreshToken: settings.outlook.refreshToken,
-      accessToken: settings.outlook.accessToken,
-      accessExpiresAt: settings.outlook.accessExpiresAt,
-    },
-  });
-}
-
-export function publicSettings(settings: WatchSettings): Record<string, unknown> {
-  const describe = (provider: ProviderSecrets) => ({
-    clientId: provider.clientId,
-    tenantId: provider.tenantId,
-    account: provider.account,
-    hasClientSecret: provider.clientSecret.length > 0,
-    connected: provider.refreshToken.length > 0 || provider.accessToken.length > 0,
-  });
-  return {
-    watchGmail: settings.watchGmail,
-    watchOutlook: settings.watchOutlook,
-    trashSpam: settings.trashSpam,
-    pollSeconds: settings.pollSeconds,
-    gmail: describe(settings.gmail),
-    outlook: describe(settings.outlook),
   };
+  const values: Record<string, string> = {};
+  if (settings.gmail.accessToken) values.GMAIL_ACCESS_TOKEN = settings.gmail.accessToken;
+  if (settings.gmail.refreshToken) values.GMAIL_REFRESH_TOKEN = settings.gmail.refreshToken;
+  if (settings.outlook.accessToken) values.OUTLOOK_ACCESS_TOKEN = settings.outlook.accessToken;
+  if (settings.outlook.refreshToken) values.OUTLOOK_REFRESH_TOKEN = settings.outlook.refreshToken;
+  if (Object.keys(values).length > 0) writeEnvValues(values);
 }
 
-export function containsSecretText(text: string, settings: WatchSettings): boolean {
-  for (const name of ["gmail", "outlook"] as const) {
-    for (const key of SECRET_KEYS) {
-      const value = settings[name][key];
-      if (value && text.includes(value)) return true;
-    }
-  }
-  return false;
+export function resetRuntimeTokens(): void {
+  runtimeTokens = {};
 }
 
 export function idleStatus(settingsUrl: string): PanelStatus {

@@ -2,9 +2,13 @@
 
 A small TypeScript program that shows an agent loop.
 
-A customer email asks to fix a reported bug and reply. The program gives the model the email, the repository location, the allowed tools, and the stop conditions. On each turn the model chooses the next action. The tool result goes back to the model. Every step is recorded.
+A customer email asks to fix a reported bug and reply. The program gives the model the email, the repository location, the allowed tools, and the stop conditions. On each turn the model chooses the next action. The tool result goes back to the model. The loop stops when the work is done, or when a limit or a safety rule says to stop. Every step is recorded. The reply is drafted and left unsent for a person to confirm.
+
+This sample is meant to be read as one finished piece of work: a loop that chooses the next step, uses tools, and stops cleanly.
 
 ## Run the demo
+
+Node.js 22 or newer is required.
 
 ```bash
 npm install
@@ -12,11 +16,35 @@ npm run demo
 npm test
 ```
 
-`npm run demo` copies `sample/checkout` into `work/checkout`, then runs the loop. The sample starts with a failing test: coupon `SAVE10` adds 10 percent instead of subtracting it. The sample email is `sample/email.txt`.
+`npm run demo` copies `sample/checkout` into `work/checkout`, then runs the loop on `sample/email.txt`. The sample starts with a failing test: coupon `SAVE10` adds 10 percent instead of subtracting it.
 
-The demo uses a deterministic model. It searches for `SAVE10`, reads the source, runs the tests, edits the coupon function, runs the tests again, and drafts a reply. The loop stops when the tests pass and the reply is drafted. The reply is written to the run folder and is not sent.
+The demo model is the default when `AGENT_MODEL` is unset, and when it is set to `demo`. It needs no API key. A `.env` file copied from `.env.example` sets `AGENT_MODEL=openai`, so leave that file out, or set `AGENT_MODEL=demo`, when you want the deterministic path:
+
+```bash
+AGENT_MODEL=demo npm run demo
+```
+
+The demo model searches for `SAVE10`, reads the source, runs the tests, edits the coupon function, runs the tests again, and drafts a reply. The loop stops when the tests pass and the reply is drafted. The reply is written to the run folder and is not sent.
+
+A successful demo run prints six steps and then:
+
+```text
+Stopped: verified_and_drafted
+Tests verified: true
+Reply sent: false
+```
 
 Each run writes `steps.jsonl`, `summary.json`, and, when a draft exists, `draft-reply.txt` under `runs/`.
+
+## The loop
+
+1. The model receives the email, the repository path, the allowed tools, the stop conditions, and the results of earlier tools.
+2. The model returns one next action.
+3. A policy check runs before the tool. A blocked action stops the loop and is recorded.
+4. An allowed tool runs, and its result is added to the history for the next turn.
+5. The loop stops when the fix is verified by tests and a reply has been drafted.
+
+The loop lives in `src/loop.ts`. The demo model is in `src/demo-model.ts`. The tools are in `src/tools.ts`. The policy is in `src/policy.ts`.
 
 ## Tools
 
@@ -35,6 +63,7 @@ The loop stops when:
 - a permission is missing, for example sending mail or reading outside the repository
 - an action would change stored data, such as editing `data/orders.json`
 - the action is outside the email request
+- the model fails to choose an action
 
 Source edits needed to fix the reported bug are allowed. The drafted reply stays unsent for a person to confirm.
 
@@ -64,36 +93,6 @@ AGENT_MODEL=openai OPENAI_API_KEY=... npm run demo
 
 A custom model can implement `AgentModel` in `src/types.ts`: `choose` receives the email, repository path, allowed tools, stop conditions, and prior tool results, and returns one action.
 
-## Read a mailbox message
+## Other files in this repository
 
-`npm run demo` still reads `sample/email.txt`. To read one message from Gmail or Outlook, set `MAILBOX` in `.env` and run:
-
-```bash
-npm run mail
-```
-
-Set `MAILBOX=gmail` or `MAILBOX=outlook`.
-
-For Gmail, set `GMAIL_ACCESS_TOKEN`, or set `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, and `GMAIL_REFRESH_TOKEN`.
-
-For Outlook, set `OUTLOOK_ACCESS_TOKEN`, or set `OUTLOOK_CLIENT_ID` and `OUTLOOK_REFRESH_TOKEN`. `OUTLOOK_CLIENT_SECRET` is sent when it is set. `OUTLOOK_TENANT_ID` defaults to `common`.
-
-Set `MAIL_MESSAGE_ID` to choose a message. `GMAIL_MESSAGE_ID` and `OUTLOOK_MESSAGE_ID` also work for their own mailbox. If no message id is set, the program reads the newest inbox message it can list.
-
-The command only reads mail. It does not send, delete, or change mailbox messages, and it does not create a draft on the server. The reply draft is saved under `runs/`. Console output for `npm run mail` summarizes the message and hides the body.
-
-## Watch mailboxes
-
-`npm run settings` starts the local settings page and the always-on-top mail panel. `npm run watch` starts the same service and panel without opening the browser.
-
-The settings page is served only on this machine. Mailbox client ids, secrets, and login tokens are stored under `~/Library/Application Support/CustomerEmailAgent/`, outside the repository.
-
-Choose Gmail, Outlook, or both. Save the client id, and the client secret when the provider issued one. Then use the browser login button. The program starts the consent flow and keeps the returned tokens locally. It does not ask for a pasted access token.
-
-On the first check, messages already in the inbox are remembered and left alone. Later messages are read, passed through the existing loop, and saved as a local draft. Mail is not sent, and mailbox messages are not changed.
-
-The panel stays above other windows. It shows a notice when a new message arrives, then the processing result. Its background is a rounded shape that is not fully transparent. Dragging stops at every screen edge, including the far right, so the whole window stays on screen.
-
-Menu bar item `CE` can show or hide the panel, open settings, or reveal the latest draft. Clicking the panel opens the settings page.
-
-Gmail login needs a Google Cloud project with the Gmail API enabled, an OAuth consent screen, and a Desktop app client id and secret. Outlook login needs a Microsoft app registration with a client id, the Mobile and desktop platform redirect `http://localhost`, and public client flows allowed. A client secret is optional for Outlook.
+Mailbox reading, mailbox watching, a local settings page, and a desktop panel are present in the source. They are outside the demo above. The command to review is `npm run demo`. Removing those files would also remove the tests that cover them, so they stay in the tree.

@@ -5,8 +5,8 @@ import type { FetchLike } from "./mailbox.ts";
 import type { ProviderName, ProviderSecrets, WatchSettings } from "./store.ts";
 import { loadSettings, saveSettings } from "./store.ts";
 
-export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
-export const OUTLOOK_SCOPE = "https://graph.microsoft.com/Mail.Read offline_access";
+export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
+export const OUTLOOK_SCOPE = "https://graph.microsoft.com/Mail.ReadWrite offline_access";
 
 export type PendingLogin = {
   provider: ProviderName;

@@ -4,6 +4,7 @@ import { startLogin } from "./oauth.ts";
 import { settingsPage } from "./settings-page.ts";
 import {
   containsSecretText,
+  loadHandled,
   loadSettings,
   publicSettings,
   saveSettings,
@@ -50,6 +51,7 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown, setti
 function applyPublicSave(current: WatchSettings, body: Record<string, unknown>): WatchSettings {
   current.watchGmail = body.watchGmail === true;
   current.watchOutlook = body.watchOutlook === true;
+  if (typeof body.trashSpam === "boolean") current.trashSpam = body.trashSpam;
   if (typeof body.pollSeconds === "number") {
     current.pollSeconds = Math.min(300, Math.max(5, Math.round(body.pollSeconds)));
   }
@@ -98,6 +100,11 @@ export async function startSettingsServer(options: {
       }
       if (req.method === "GET" && url.pathname === "/api/status") {
         sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/handled") {
+        const settings = loadSettings(dir);
+        sendJson(res, 200, { items: loadHandled(dir) }, settings);
         return;
       }
 

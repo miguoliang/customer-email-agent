@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createDemoModel } from "./demo-model.ts";
 import { loadProjectEnv } from "./env.ts";
 import { runLoop } from "./loop.ts";
+import { handleMail } from "./mail-handler.ts";
 import { readChosenMessage, summarizeMessage } from "./mailbox.ts";
 import { createRealModel, selectModelKind } from "./real-model.ts";
 import { runService } from "./service.ts";
@@ -88,7 +89,15 @@ async function mail(): Promise<void> {
   try {
     const message = await readChosenMessage();
     console.log(`Read ${summarizeMessage(message)}`);
-    await runOnEmail(message.text, false);
+    const handled = await handleMail(root, message.text);
+    console.log(`Category: ${handled.category}`);
+    console.log(`Importance: ${handled.importance}`);
+    console.log(`Suggestion: ${handled.suggestion}`);
+    console.log(`Summary: ${handled.summary}`);
+    console.log(`Action: ${handled.action}`);
+    console.log(`Reply sent: ${handled.replySent}`);
+    console.log(`Note: ${handled.notePath}`);
+    if (handled.draftReply) console.log(`Draft saved: ${path.join(handled.runDir, "draft-reply.txt")}`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Mailbox read failed.");
     process.exitCode = 1;

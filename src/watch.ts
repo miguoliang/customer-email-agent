@@ -1,11 +1,13 @@
 import path from "node:path";
 import { formatGmailMessage, formatOutlookMessage, type FetchLike } from "./mailbox.ts";
-import { processEmail, subjectOf } from "./handler.ts";
+import { subjectOf } from "./handler.ts";
+import { handleMail } from "./mail-handler.ts";
 import { accessTokenFor } from "./oauth.ts";
 import {
   idleStatus,
   loadSeen,
   loadSettings,
+  saveHandled,
   providerReady,
   saveSeen,
   statusPath,
@@ -14,7 +16,47 @@ import {
   type PanelStatus,
   type ProviderName,
 } from "./store.ts";
-import type { AgentModel, LoopResult } from "./types.ts";
+import type { AgentModel } from "./types.ts";
+
+export type MailProcessResult = {
+  stopReason: string;
+  draftReply: string | null;
+  runDir: string;
+  category?: string;
+  importance?: string;
+  suggestion?: string;
+  summary?: string;
+  action?: string;
+  notePath?: string;
+};
+
+export async function trashMessage(
+  provider: ProviderName,
+  id: string,
+  token: string,
+  fetchImpl: FetchLike,
+): Promise<void> {
+  if (provider === "gmail") {
+    const response = await fetchImpl(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}/trash`,
+      { method: "POST", headers: { authorization: `Bearer ${token}` } },
+    );
+    if (!response.ok) throw new Error(`Gmail trash failed with status ${response.status}.`);
+    return;
+  }
+  const response = await fetchImpl(
+    `https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(id)}/move`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ destinationId: "deleteditems" }),
+    },
+  );
+  if (!response.ok) throw new Error(`Outlook move failed with status ${response.status}.`);
+}
 
 export type InboxItem = {
   provider: ProviderName;
@@ -71,6 +113,41 @@ export async function listInbox(
     .map((item) => ({ id: item.id ?? "", subject: item.subject ?? "" }));
 }
 
+export async function listUnread(
+  provider: ProviderName,
+  token: string,
+  fetchImpl: FetchLike,
+): Promise<Array<{ id: string; subject: string }>> {
+  if (provider === "gmail") {
+    const listed = (await readJson(
+      await fetchImpl(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&labelIds=INBOX&labelIds=UNREAD",
+        { method: "GET", headers: { authorization: `Bearer ${token}` } },
+      ),
+      "Gmail unread list",
+    )) as { messages?: Array<{ id?: string }> };
+    return (listed.messages ?? [])
+      .filter((item) => item.id)
+      .map((item) => ({ id: item.id ?? "", subject: "" }));
+  }
+  const listed = (await readJson(
+    await fetchImpl(
+      "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=20&$filter=isRead%20eq%20false&$select=id,subject",
+      {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${token}`,
+          prefer: 'outlook.body-content-type="text"',
+        },
+      },
+    ),
+    "Outlook unread list",
+  )) as { value?: Array<{ id?: string; subject?: string }> };
+  return (listed.value ?? [])
+    .filter((item) => item.id)
+    .map((item) => ({ id: item.id ?? "", subject: item.subject ?? "" }));
+}
+
 export async function readInboxMessage(
   provider: ProviderName,
   id: string,
@@ -118,7 +195,7 @@ export async function pollOnce(options: {
   dir?: string;
   fetchImpl?: FetchLike;
   settingsUrl?: string;
-  process?: (email: string) => Promise<LoopResult>;
+  process?: (email: string) => Promise<MailProcessResult>;
   model?: AgentModel;
 }): Promise<PanelStatus> {
   const dir = options.dir ?? supportDir();
@@ -183,14 +260,27 @@ export async function pollOnce(options: {
     }
 
     const known = seen.ids[provider] ?? [];
+    let fresh: Array<{ id: string; subject: string }>;
     if (!seen.seeded[provider]) {
+      try {
+        fresh = await listUnread(provider, token, fetchImpl);
+      } catch (error) {
+        latest = {
+          ...latest,
+          notice: "error",
+          headline: `${provider === "gmail" ? "Gmail" : "Outlook"} 读取失败`,
+          detail: error instanceof Error ? error.message : "读取失败。",
+          provider,
+        };
+        continue;
+      }
       seen.ids[provider] = listed.map((item) => item.id);
       seen.seeded[provider] = true;
       saveSeen(seen, dir);
-      continue;
+    } else {
+      fresh = listed.filter((item) => !known.includes(item.id));
     }
 
-    const fresh = listed.filter((item) => !known.includes(item.id));
     for (const item of fresh) {
       const arrived: PanelStatus = {
         watching: true,
@@ -221,18 +311,50 @@ export async function pollOnce(options: {
         );
         const result = options.process
           ? await options.process(message.text)
-          : await processEmail(options.root, message.text, options.model);
+          : await handleMail(options.root, message.text);
         const draftPath = result.draftReply ? path.join(result.runDir, "draft-reply.txt") : "";
+        const notePath = result.notePath ?? path.join(result.runDir, "handling.txt");
+        let disposition = "kept";
+        let action = result.action ?? "";
+        if (result.category === "spam" && settings.trashSpam) {
+          try {
+            await trashMessage(provider, message.id, token, fetchImpl);
+            disposition = "trashed";
+            action = "已移到已删除邮件，可以从那里恢复。";
+          } catch (error) {
+            disposition = "trash_failed";
+            action = error instanceof Error ? `垃圾邮件没有移走：${error.message}` : "垃圾邮件没有移走。";
+          }
+        }
+        saveHandled(
+          {
+            provider,
+            messageId: message.id,
+            subject: message.subject,
+            category: result.category ?? "",
+            importance: result.importance ?? "",
+            suggestion: result.suggestion ?? "",
+            summary: result.summary ?? "",
+            action,
+            disposition,
+            draftPath,
+            notePath: result.notePath ?? "",
+            replySent: false,
+            at: new Date().toISOString(),
+          },
+          dir,
+        );
+        const importanceLabel = result.importance === "important" ? "重要" : result.importance === "low" ? "较低" : "";
         latest = {
           watching: true,
-          notice: result.draftReply ? "done" : "error",
-          headline: result.draftReply ? "新邮件已处理" : "新邮件处理未完成",
-          detail: `${message.subject || "（无主题）"} · ${result.stopReason}${draftPath ? " · 草稿已保存" : ""}`,
+          notice: "done",
+          headline: result.importance === "important" ? "重要邮件已处理" : "新邮件已处理",
+          detail: `${importanceLabel ? `${importanceLabel} · ` : ""}${message.subject || "（无主题）"} · ${result.suggestion || action || result.stopReason}${draftPath ? " · 草稿已保存" : ""}${disposition === "trashed" ? " · 已移到已删除邮件" : ""}`,
           provider,
           messageId: message.id,
           subject: message.subject,
           stopReason: result.stopReason,
-          draftPath,
+          draftPath: draftPath || notePath,
           updatedAt: new Date().toISOString(),
           settingsUrl,
         };
@@ -249,6 +371,10 @@ export async function pollOnce(options: {
       }
       seen.ids[provider] = remember(seen.ids[provider] ?? [], item.id);
       saveSeen(seen, dir);
+    }
+
+    if (!seen.seeded[provider]) {
+      seen.seeded[provider] = true;
     }
   }
 

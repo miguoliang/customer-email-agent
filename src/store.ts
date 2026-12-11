@@ -17,6 +17,7 @@ export type ProviderSecrets = {
 export type WatchSettings = {
   watchGmail: boolean;
   watchOutlook: boolean;
+  trashSpam: boolean;
   pollSeconds: number;
   gmail: ProviderSecrets;
   outlook: ProviderSecrets;
@@ -70,6 +71,7 @@ export function emptySettings(): WatchSettings {
   return {
     watchGmail: false,
     watchOutlook: false,
+    trashSpam: true,
     pollSeconds: 20,
     gmail: emptyProvider(),
     outlook: emptyProvider(),
@@ -121,6 +123,7 @@ export function loadSettings(dir = supportDir()): WatchSettings {
   const secrets = readJson<Partial<Record<ProviderName, Partial<ProviderSecrets>>>>(secretsPath(dir), {});
   base.watchGmail = pub.watchGmail === true;
   base.watchOutlook = pub.watchOutlook === true;
+  base.trashSpam = pub.trashSpam !== false;
   if (typeof pub.pollSeconds === "number" && Number.isFinite(pub.pollSeconds)) {
     base.pollSeconds = Math.min(300, Math.max(5, Math.round(pub.pollSeconds)));
   }
@@ -146,6 +149,7 @@ export function saveSettings(settings: WatchSettings, dir = supportDir()): void 
   writePrivate(settingsPath(dir), {
     watchGmail: settings.watchGmail,
     watchOutlook: settings.watchOutlook,
+    trashSpam: settings.trashSpam,
     pollSeconds: settings.pollSeconds,
     gmail: {
       clientId: settings.gmail.clientId,
@@ -185,6 +189,7 @@ export function publicSettings(settings: WatchSettings): Record<string, unknown>
   return {
     watchGmail: settings.watchGmail,
     watchOutlook: settings.watchOutlook,
+    trashSpam: settings.trashSpam,
     pollSeconds: settings.pollSeconds,
     gmail: describe(settings.gmail),
     outlook: describe(settings.outlook),
@@ -235,6 +240,36 @@ export function loadSeen(dir = supportDir()): SeenState {
 
 export function saveSeen(seen: SeenState, dir = supportDir()): void {
   writePrivate(seenPath(dir), seen);
+}
+
+export type HandledRecord = {
+  provider: string;
+  messageId: string;
+  subject: string;
+  category: string;
+  importance: string;
+  suggestion: string;
+  summary: string;
+  action: string;
+  disposition: string;
+  draftPath: string;
+  notePath: string;
+  replySent: false;
+  at: string;
+};
+
+export function handledPath(dir = supportDir()): string {
+  return path.join(dir, "handled.json");
+}
+
+export function loadHandled(dir = supportDir()): HandledRecord[] {
+  const items = readJson<HandledRecord[]>(handledPath(dir), []);
+  return Array.isArray(items) ? items : [];
+}
+
+export function saveHandled(item: HandledRecord, dir = supportDir()): void {
+  const next = [item, ...loadHandled(dir)].slice(0, 50);
+  writePrivate(handledPath(dir), next);
 }
 
 export function providerReady(provider: ProviderSecrets): boolean {

@@ -38,7 +38,7 @@ async function uniqueTarget(dir: string, name: string): Promise<string> {
 
 function label(importance: string): string {
   if (importance === "important") return "重要";
-  if (importance === "low") return "较低";
+  if (importance === "low") return "不太要紧";
   return "普通";
 }
 

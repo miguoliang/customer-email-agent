@@ -2,6 +2,7 @@
   "name": "customer-email-agent",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Small TypeScript demo of an agent loop that fixes a reported bug and drafts a reply.",
   "type": "module",
   "engines": {

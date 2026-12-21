@@ -209,7 +209,7 @@ test("a new ordinary message is marked important and kept, and clear spam is mov
           mimeType: "text/plain",
           headers: [
             { name: "From", value: "li@example.com" },
-            { name: "To", value: "miguoliang@hotmail.com" },
+            { name: "To", value: "user@example.com" },
             { name: "Subject", value: "明天的时间" },
           ],
           body: { data: encode("请问明天下午三点是否方便通话？请回复。") },

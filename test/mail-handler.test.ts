@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 test("a message that asks a question gets an unsent draft", async () => {
   const email = [
     "From: li@example.com",
-    "To: miguoliang@hotmail.com",
+    "To: user@example.com",
     "Subject: 明天的时间",
     "",
     "请问明天下午三点是否方便通话？请回复。",
